@@ -170,7 +170,11 @@ public class Cli {
             config.setEndpoint(cmd.getOptionValue("e"));
         }
         if (cmd.hasOption("t")) {
-            config.setAccessToken(UUID.fromString(cmd.getOptionValue("t"))); // IllegalArgumentException when malformed
+            String token = cmd.getOptionValue("t").trim();
+            if (token.isEmpty()) {
+                throw new IllegalArgumentException("The access token is empty!");
+            }
+            config.setToken(token);
         }
         if (cmd.hasOption("p")) {
             config.setProjectName(cmd.getOptionValue("p"));

@@ -60,12 +60,23 @@ public class OrangebeardAsyncV3Client implements V3Client {
     private final Executor executor;
     private final Duration finishTimeout;
 
+    /**
+     * @param token a listener token or a personal access token
+     */
+    public OrangebeardAsyncV3Client(String endpoint, String token, String projectName, boolean connectionWithOrangebeardIsValid) {
+        this(new OrangebeardV3Client(endpoint, token, projectName, connectionWithOrangebeardIsValid), newExecutor(DEFAULT_THREADS), DEFAULT_FINISH_TIMEOUT);
+    }
+
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
     public OrangebeardAsyncV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid) {
         this(new OrangebeardV3Client(endpoint, accessToken, projectName, connectionWithOrangebeardIsValid), newExecutor(DEFAULT_THREADS), DEFAULT_FINISH_TIMEOUT);
     }
 
     public OrangebeardAsyncV3Client(OrangebeardProperties configuration) {
-        this(new OrangebeardV3Client(configuration.getEndpoint(), configuration.getAccessToken(), configuration.getProjectName(), configuration.requiredValuesArePresent()),
+        this(new OrangebeardV3Client(configuration.getEndpoint(), configuration.getToken(), configuration.getProjectName(), configuration.requiredValuesArePresent()),
                 newExecutor(DEFAULT_THREADS), DEFAULT_FINISH_TIMEOUT);
 
         UUID testRunUUID = configuration.getTestRunUUID();

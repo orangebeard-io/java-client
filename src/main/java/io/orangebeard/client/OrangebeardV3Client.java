@@ -57,10 +57,19 @@ public class OrangebeardV3Client {
     private final String authorization;
     private final AtomicBoolean invalidWarningLogged = new AtomicBoolean();
     private volatile boolean connectionWithOrangebeardIsValid;
+    /**
+     * The token when it is a listener token, otherwise null.
+     *
+     * @deprecated personal access tokens are not UUIDs
+     */
+    @Deprecated
     protected final UUID accessToken;
 
-    public OrangebeardV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid) {
-        this(endpoint, accessToken, projectName, connectionWithOrangebeardIsValid,
+    /**
+     * @param token a listener token or a personal access token
+     */
+    public OrangebeardV3Client(String endpoint, String token, String projectName, boolean connectionWithOrangebeardIsValid) {
+        this(endpoint, token, projectName, connectionWithOrangebeardIsValid,
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), REQUEST_TIMEOUT, RetryPolicy.DEFAULT);
     }
 
@@ -69,23 +78,52 @@ public class OrangebeardV3Client {
      * @param retryDelay     wait before the first retry; doubles for every following retry
      * @param requestTimeout maximum time to wait for a single response
      */
-    public OrangebeardV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid,
+    public OrangebeardV3Client(String endpoint, String token, String projectName, boolean connectionWithOrangebeardIsValid,
                                int maxAttempts, Duration retryDelay, Duration requestTimeout) {
-        this(endpoint, accessToken, projectName, connectionWithOrangebeardIsValid,
+        this(endpoint, token, projectName, connectionWithOrangebeardIsValid,
                 HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).build(), requestTimeout,
                 new RetryPolicy(maxAttempts, retryDelay, 2.0));
     }
 
-    OrangebeardV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid,
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid) {
+        this(endpoint, accessToken == null ? null : accessToken.toString(), projectName, connectionWithOrangebeardIsValid);
+    }
+
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardV3Client(String endpoint, UUID accessToken, String projectName, boolean connectionWithOrangebeardIsValid,
+                               int maxAttempts, Duration retryDelay, Duration requestTimeout) {
+        this(endpoint, accessToken == null ? null : accessToken.toString(), projectName, connectionWithOrangebeardIsValid,
+                maxAttempts, retryDelay, requestTimeout);
+    }
+
+    OrangebeardV3Client(String endpoint, String token, String projectName, boolean connectionWithOrangebeardIsValid,
                         HttpClient httpClient, Duration requestTimeout, RetryPolicy retryPolicy) {
-        this.accessToken = accessToken;
+        this.accessToken = asUuid(token);
         this.connectionWithOrangebeardIsValid = connectionWithOrangebeardIsValid;
         this.httpClient = httpClient;
         this.requestTimeout = requestTimeout;
         this.retryPolicy = retryPolicy;
         String trimmedEndpoint = endpoint == null ? "" : endpoint.replaceAll("/+$", "");
         this.baseUrl = trimmedEndpoint + "/listener/v3/" + encodePathSegment(projectName);
-        this.authorization = "Bearer " + accessToken;
+        this.authorization = "Bearer " + token;
+    }
+
+    private static UUID asUuid(String token) {
+        if (token == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(token);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
     }
 
     public UUID startTestRun(StartV3TestRun testRun) {
