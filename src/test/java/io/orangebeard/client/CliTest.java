@@ -124,7 +124,7 @@ class CliTest {
         assertThat(run(config(), "-x", "finish")).isEqualTo(1);
         assertThat(run(config(), "-x", "finish", "-id", "not-a-uuid")).isEqualTo(1);
         assertThat(err()).contains("not valid");
-        assertThat(run(config(), "-x", "start", "-t", "not-a-uuid")).isEqualTo(1);
+        assertThat(run(config(), "-x", "start", "-t", " ")).isEqualTo(1);
         assertThat(server.requests()).isEmpty();
     }
 

@@ -44,7 +44,9 @@ public class OrangebeardProperties {
     private static final String ORANGEBEARD_JSON_FILE = "orangebeard.json";
     private static final Logger LOGGER = LoggerFactory.getLogger(OrangebeardProperties.class);
     private String endpoint;
-    private UUID accessToken;
+    /** A listener token (UUID) or a personal access token ({@code obp_...}). */
+    @ToString.Exclude
+    private String token;
     private String projectName;
     private String testSetName;
     private String description;
@@ -59,15 +61,23 @@ public class OrangebeardProperties {
         DOT, UNDERSCORE
     }
 
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName, String description, Set<Attribute> attributes, boolean propertyFilePresent, LogLevel logLevel, boolean logsAtEndOfTest, UUID testRunUUID, Set<ChangedComponent> sutComponents) {
+        this(endpoint, asString(accessToken), projectName, testSetName, description, attributes, propertyFilePresent, logLevel, logsAtEndOfTest, testRunUUID, sutComponents);
+    }
+
     //Keep AllArgsConstructor without sutComponents for backward compatibility
-    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest, UUID testRunUUID) {
-        this(endpoint, accessToken, projectName, testSetName, description, attributes, logLevel, logsAtEndOfTest);
+    public OrangebeardProperties(String endpoint, String token, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest, UUID testRunUUID) {
+        this(endpoint, token, projectName, testSetName, description, attributes, logLevel, logsAtEndOfTest);
         this.testRunUUID = testRunUUID;
     }
 
-    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest) {
+    public OrangebeardProperties(String endpoint, String token, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest) {
         this.endpoint = endpoint;
-        this.accessToken = accessToken;
+        this.token = token;
         this.projectName = projectName;
         this.testSetName = testSetName;
         this.description = description;
@@ -80,12 +90,65 @@ public class OrangebeardProperties {
     /**
      * Required args constructor in order to allow listeners to read their properties in a custom way.
      */
-    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName) {
+    public OrangebeardProperties(String endpoint, String token, String projectName, String testSetName) {
         this.endpoint = endpoint;
-        this.accessToken = accessToken;
+        this.token = token;
         this.projectName = projectName;
         this.testSetName = testSetName;
         this.propertyFilePresent = false;
+    }
+
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest, UUID testRunUUID) {
+        this(endpoint, accessToken, projectName, testSetName, description, attributes, logLevel, logsAtEndOfTest);
+        this.testRunUUID = testRunUUID;
+    }
+
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName, String description, Set<Attribute> attributes, LogLevel logLevel, boolean logsAtEndOfTest) {
+        this(endpoint, asString(accessToken), projectName, testSetName, description, attributes, logLevel, logsAtEndOfTest);
+    }
+
+    /**
+     * @deprecated use the constructor taking the token as a String
+     */
+    @Deprecated
+    public OrangebeardProperties(String endpoint, UUID accessToken, String projectName, String testSetName) {
+        this(endpoint, asString(accessToken), projectName, testSetName);
+    }
+
+    /**
+     * @return the token when it is a listener token, otherwise null
+     * @deprecated use {@link #getToken()}, which also holds personal access tokens
+     */
+    @Deprecated
+    public UUID getAccessToken() {
+        if (token == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(token);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    /**
+     * @deprecated use {@link #setToken(String)}
+     */
+    @Deprecated
+    public void setAccessToken(UUID accessToken) {
+        this.token = asString(accessToken);
+    }
+
+    private static String asString(UUID uuid) {
+        return uuid == null ? null : uuid.toString();
     }
 
     OrangebeardProperties(String propertyFile, String jsonFileName) {
@@ -113,7 +176,7 @@ public class OrangebeardProperties {
     }
 
     public boolean requiredValuesArePresent() {
-        return endpoint != null && accessToken != null && projectName != null && testSetName != null;
+        return endpoint != null && token != null && projectName != null && testSetName != null;
     }
 
     public boolean isAnnouncedUUIDPresent() {
@@ -129,7 +192,7 @@ public class OrangebeardProperties {
 
     private String requiredPropertiesToString() {
         return ENDPOINT.getPropertyName() + ": " + endpoint + "\n" +
-                ACCESS_TOKEN.getPropertyName() + ": " + (accessToken != null ? "HIDDEN (PRESENT)" : "null\n") +
+                ACCESS_TOKEN.getPropertyName() + ": " + (token != null ? "HIDDEN (PRESENT)" : "null\n") +
                 PROJECT.getPropertyName() + ": " + projectName + "\n" +
                 TESTSET.getPropertyName() + ": " + testSetName + "\n";
     }
@@ -195,9 +258,9 @@ public class OrangebeardProperties {
 
     private void readPropertiesWith(UnaryOperator<String> lookupFunc) {
         this.endpoint = lookupWithDefault(ENDPOINT, lookupFunc, this.endpoint);
-        this.accessToken = lookupUUIDWithDefault(TOKEN, lookupFunc, this.accessToken);
-        if (this.accessToken == null) {
-            this.accessToken = lookupUUIDWithDefault(ACCESS_TOKEN, lookupFunc, null);
+        this.token = lookupTokenWithDefault(TOKEN, lookupFunc, this.token);
+        if (this.token == null) {
+            this.token = lookupTokenWithDefault(ACCESS_TOKEN, lookupFunc, null);
         }
         this.projectName = lookupWithDefault(PROJECT, lookupFunc, this.projectName);
         this.testSetName = lookupWithDefault(TESTSET, lookupFunc, this.testSetName);
@@ -224,6 +287,11 @@ public class OrangebeardProperties {
     private String lookupWithDefault(OrangebeardProperty property, UnaryOperator<String> lookupFunc, String defaultValue) {
         String temp = lookupFunc.apply(property.getPropertyName());
         return temp == null ? defaultValue : temp;
+    }
+
+    private String lookupTokenWithDefault(OrangebeardProperty property, UnaryOperator<String> lookupFunc, String defaultValue) {
+        String temp = lookupFunc.apply(property.getPropertyName());
+        return temp == null || temp.trim().isEmpty() ? defaultValue : temp.trim();
     }
 
     @SuppressWarnings("SameParameterValue")
