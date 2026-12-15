@@ -2,6 +2,7 @@ package io.orangebeard.client.v3;
 
 import io.orangebeard.client.OrangebeardProperties;
 import io.orangebeard.client.OrangebeardV3Client;
+import io.orangebeard.client.entity.FinishTestRunResult;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.entity.StartV3TestRun;
 import io.orangebeard.client.entity.alerting.FinishAlertRun;
@@ -236,18 +237,31 @@ public class OrangebeardAsyncV3Client implements V3Client {
 
     @Override
     public void finishTestRun(UUID testRunUUID, FinishV3TestRun finishTestRun) {
+        finishTestRunWithResult(testRunUUID, finishTestRun);
+    }
+
+    /**
+     * Finishes the run and reports what Orangebeard answered. See {@link OrangebeardV3Client#finishTestRunWithResult}.
+     * A run that was never started is not finished: the answer is {@code NOT_STARTED}.
+     */
+    public FinishTestRunResult finishTestRunWithResult(UUID testRunUUID, FinishV3TestRun finishTestRun) {
         awaitPending();
         UUID realUUID = realUUID(testRunUUID);
         clear();
         if (realUUID == null) {
             LOGGER.warn("Orangebeard: test run {} was not started; not finishing it.", testRunUUID);
-            return;
+            return client.recordRunNotStarted();
         }
-        client.finishTestRun(realUUID, finishTestRun);
+        return client.finishTestRunWithResult(realUUID, finishTestRun);
     }
 
     public void finishTestRunWithRealUUID(UUID testRunUUID, FinishV3TestRun finishTestRun) {
         client.finishTestRun(testRunUUID, finishTestRun);
+    }
+
+    /** Like {@link #finishTestRunWithRealUUID}, but reports what Orangebeard answered. */
+    public FinishTestRunResult finishTestRunWithResultForRealUUID(UUID testRunUUID, FinishV3TestRun finishTestRun) {
+        return client.finishTestRunWithResult(testRunUUID, finishTestRun);
     }
 
     @Override

@@ -1,5 +1,6 @@
 package io.orangebeard.client;
 
+import io.orangebeard.client.entity.FinishTestRunResult;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.entity.StartV3TestRun;
 import io.orangebeard.client.entity.alerting.FinishAlertRun;
@@ -29,6 +30,7 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
@@ -55,6 +57,10 @@ public class OrangebeardV3Client {
     private final Duration requestTimeout;
     private final String baseUrl;
     private final String authorization;
+    private final String endpoint;
+    private final String projectName;
+    private volatile RunInfoFileWriter runInfoFile = RunInfoFileWriter.fromEnvironment();
+    private volatile String startFailureReason;
     private final AtomicBoolean invalidWarningLogged = new AtomicBoolean();
     private volatile boolean connectionWithOrangebeardIsValid;
     /**
@@ -111,7 +117,12 @@ public class OrangebeardV3Client {
         this.requestTimeout = requestTimeout;
         this.retryPolicy = retryPolicy;
         String trimmedEndpoint = endpoint == null ? "" : endpoint.replaceAll("/+$", "");
+        this.endpoint = trimmedEndpoint;
+        this.projectName = projectName;
         this.baseUrl = trimmedEndpoint + "/listener/v3/" + encodePathSegment(projectName);
+        if (!connectionWithOrangebeardIsValid) {
+            this.startFailureReason = "The Orangebeard configuration is incomplete";
+        }
         this.authorization = "Bearer " + token;
     }
 
@@ -149,9 +160,88 @@ public class OrangebeardV3Client {
     }
 
     public void finishTestRun(UUID testRunUUID, FinishV3TestRun finishTestRun) {
-        if (connectionIsValid()) {
-            put("/test-run/finish/" + testRunUUID, finishTestRun);
+        finishTestRunWithResult(testRunUUID, finishTestRun);
+    }
+
+    /**
+     * Finishes the run and reports what Orangebeard answered: whether the run is known, its id and a link. Logs the
+     * outcome and, when {@code ORANGEBEARD_RUN_INFO_FILE} is set, appends a line to that file. Reporting the result
+     * never throws; a failing request still throws, as {@link #finishTestRun} always did.
+     *
+     * @return the answer; {@code UNKNOWN} when the server gave no usable answer or the connection is not valid
+     */
+    public FinishTestRunResult finishTestRunWithResult(UUID testRunUUID, FinishV3TestRun finishTestRun) {
+        if (!connectionIsValid()) {
+            return new FinishTestRunResult(testRunUUID, null, FinishTestRunResult.Status.UNKNOWN, null);
         }
+        FinishTestRunResult result = parseFinishResult(testRunUUID, put("/test-run/finish/" + testRunUUID, finishTestRun).body());
+        reportFinishResult(result);
+        return result;
+    }
+
+    /**
+     * Records that the run could not be started, so there was nothing to finish: logs a warning and, when
+     * {@code ORANGEBEARD_RUN_INFO_FILE} is set, appends a {@code NOT_STARTED} line with the reason.
+     */
+    public FinishTestRunResult recordRunNotStarted() {
+        String reason = startFailureReason;
+        FinishTestRunResult result = new FinishTestRunResult(null, null, FinishTestRunResult.Status.NOT_STARTED, null);
+        LOGGER.warn("Orangebeard: the test run was not started, so it is not recorded ({})", reason);
+        runInfoFile.append(result, projectName, endpoint, reason);
+        return result;
+    }
+
+    /** Where to append run info, instead of the file named by {@code ORANGEBEARD_RUN_INFO_FILE}. */
+    public OrangebeardV3Client withRunInfoFile(Path file) {
+        this.runInfoFile = RunInfoFileWriter.forFile(file);
+        return this;
+    }
+
+    private FinishTestRunResult parseFinishResult(UUID testRunUUID, byte[] body) {
+        FinishTestRunResult.Status status = FinishTestRunResult.Status.UNKNOWN;
+        Long id = null;
+        try {
+            if (body != null && body.length > 0) {
+                var json = Json.mapper().readTree(body);
+                var statusNode = json.get("status");
+                if (statusNode != null && statusNode.isString()) {
+                    try {
+                        status = FinishTestRunResult.Status.valueOf(statusNode.asString());
+                    } catch (IllegalArgumentException unknownStatus) {
+                        status = FinishTestRunResult.Status.UNKNOWN;
+                    }
+                    // these two are client side only: a server never says them
+                    if (status == FinishTestRunResult.Status.NOT_STARTED) {
+                        status = FinishTestRunResult.Status.UNKNOWN;
+                    }
+                }
+                var idNode = json.get("testRunId");
+                if (idNode != null && idNode.isIntegralNumber()) {
+                    id = idNode.asLong();
+                }
+            }
+        } catch (RuntimeException e) {
+            LOGGER.debug("Orangebeard: could not read the finish response", e);
+            status = FinishTestRunResult.Status.UNKNOWN;
+            id = null;
+        }
+        return new FinishTestRunResult(testRunUUID, id, status, id == null ? null : runUrl(id));
+    }
+
+    private String runUrl(long testRunId) {
+        return endpoint + "/p/" + encodePathSegment(projectName) + "/test-results/" + testRunId;
+    }
+
+    private void reportFinishResult(FinishTestRunResult result) {
+        switch (result.getStatus()) {
+            case ACCEPTED, QUEUED, ALREADY_FINISHED -> LOGGER.info(result.getUrl() == null
+                    ? "Orangebeard: test run {} recorded ({})"
+                    : "Orangebeard: test run {} recorded: {}", result.getTestRunId() != null ? result.getTestRunId() : result.getTestRunUUID(),
+                    result.getUrl() == null ? result.getStatus() : result.getUrl());
+            case NOT_FOUND -> LOGGER.warn("Orangebeard: test run {} is not known by Orangebeard; its results were not recorded", result.getTestRunUUID());
+            default -> LOGGER.debug("Orangebeard: finish of test run {} answered without a usable status", result.getTestRunUUID());
+        }
+        runInfoFile.append(result, projectName, endpoint, null);
     }
 
     public List<Suite> startSuite(StartSuite startSuite) {
@@ -240,6 +330,7 @@ public class OrangebeardV3Client {
      */
     private UUID startFailed(OrangebeardClientException e) {
         LOGGER.error(CONNECTION_FAILED + " ({})", e.getMessage());
+        startFailureReason = e.getMessage();
         connectionWithOrangebeardIsValid = false;
         return null;
     }

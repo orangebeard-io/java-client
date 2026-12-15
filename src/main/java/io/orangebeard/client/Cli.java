@@ -1,6 +1,7 @@
 package io.orangebeard.client;
 
 import io.orangebeard.client.entity.Attribute;
+import io.orangebeard.client.entity.FinishTestRunResult;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.entity.RunType;
 import io.orangebeard.client.entity.StartV3TestRun;
@@ -141,7 +142,11 @@ public class Cli {
 
         try {
             if (runType == RunType.TEST) {
-                client.finishTestRunWithRealUUID(testRunUuid, new FinishV3TestRun());
+                FinishTestRunResult result = client.finishTestRunWithResultForRealUUID(testRunUuid, new FinishV3TestRun());
+                if (result.getStatus() != FinishTestRunResult.Status.UNKNOWN) {
+                    out.println("Orangebeard test run status: " + result.getStatus()
+                            + (result.getUrl() == null ? "" : " - " + result.getUrl()));
+                }
             } else {
                 AlertRunStatus status = cmd.hasOption("as") && "INTERRUPTED".equalsIgnoreCase(cmd.getOptionValue("as"))
                         ? AlertRunStatus.INTERRUPTED
