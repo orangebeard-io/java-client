@@ -346,4 +346,21 @@ class OrangebeardAsyncV3ClientTest {
             Thread.onSpinWait();
         }
     }
+
+    @Test
+    void a_run_that_failed_to_start_is_finished_as_not_started() throws Exception {
+        java.nio.file.Path file = java.nio.file.Files.createTempFile("run-info", ".jsonl");
+        java.nio.file.Files.delete(file);
+        server.respondWith(request -> Reply.status(401));
+        OrangebeardAsyncV3Client failing = new OrangebeardAsyncV3Client(syncClient().withRunInfoFile(file), Executors.newFixedThreadPool(2), Duration.ofSeconds(10));
+        UUID run = failing.startTestRun(new StartV3TestRun("set", "desc", Set.of()));
+
+        var result = failing.finishTestRunWithResult(run, new FinishV3TestRun());
+
+        assertThat(result.getStatus()).isEqualTo(io.orangebeard.client.entity.FinishTestRunResult.Status.NOT_STARTED);
+        assertThat(server.requestsTo("/test-run/finish/" + run)).isEmpty();
+        String line = java.nio.file.Files.readString(file);
+        assertThat(line).contains("\"status\":\"NOT_STARTED\"").contains("\"testRunUUID\":null").contains("401");
+        java.nio.file.Files.delete(file);
+    }
 }
