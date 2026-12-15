@@ -36,7 +36,7 @@ class RunInfoFileWriter {
     }
 
     /**
-     * gstack-shortcut(dec-9c685cbf): keys synced by review only, upgrade when CI integrations parse the line
+     * The keys are kept identical across the Orangebeard clients by hand. Add a schema version when anything starts parsing the line.
      *
      * @param reason only for NOT_STARTED: the HTTP status or error class. Never the token.
      */
