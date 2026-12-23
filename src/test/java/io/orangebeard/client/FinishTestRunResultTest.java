@@ -5,6 +5,7 @@ import io.orangebeard.client.entity.FinishTestRunResult.Status;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.support.FakeOrangebeard;
 import io.orangebeard.client.support.FakeOrangebeard.Reply;
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,6 +20,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@HideOrangebeardVariables
 class FinishTestRunResultTest {
     private static final UUID RUN = UUID.randomUUID();
 

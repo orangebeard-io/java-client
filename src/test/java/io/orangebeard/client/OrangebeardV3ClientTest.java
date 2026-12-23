@@ -22,6 +22,7 @@ import io.orangebeard.client.entity.test.TestType;
 import io.orangebeard.client.exceptions.OrangebeardClientException;
 import io.orangebeard.client.support.FakeOrangebeard;
 import io.orangebeard.client.support.FakeOrangebeard.Reply;
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -37,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@HideOrangebeardVariables
 class OrangebeardV3ClientTest {
     private static final UUID TOKEN = UUID.fromString("722f2956-4ef9-455f-a8aa-2be5408ec6d0");
     private static final UUID RUN = UUID.randomUUID();
