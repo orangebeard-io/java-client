@@ -59,6 +59,13 @@ public class OrangebeardV3Client {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
     /** For the whole lookup, including retries: callers wait for the answer before they report. */
     private static final Duration TEST_RUN_STATE_TIMEOUT = Duration.ofSeconds(10);
+    /**
+     * Reporting stops when at least this many requests in a row fail for lack of a usable answer, and go on failing for
+     * twice the request timeout. A short outage only costs the results of that moment.
+     */
+    private static final int MAX_FAILURES_IN_A_ROW = 4;
+    /** Sending the file counts, so an attachment gets this many times the time of other requests. */
+    private static final int ATTACHMENT_TIMEOUT_FACTOR = 4;
 
     private final HttpClient httpClient;
     private final RetryPolicy retryPolicy;
@@ -70,6 +77,8 @@ public class OrangebeardV3Client {
     private volatile RunInfoFileWriter runInfoFile = RunInfoFileWriter.fromEnvironment();
     private volatile String startFailureReason;
     private final AtomicBoolean invalidWarningLogged = new AtomicBoolean();
+    private int failuresInARow;
+    private long firstFailure;
     private volatile boolean connectionWithOrangebeardIsValid;
     /**
      * The token when it is a listener token, otherwise null.
@@ -203,18 +212,11 @@ public class OrangebeardV3Client {
         return Optional.empty();
     }
 
-    /** The request timeout of the JDK client does not cover reading the body, hence the asynchronous call. */
     private HttpResponse<byte[]> sendBefore(long deadline, HttpRequest request) throws TimeoutException {
-        CompletableFuture<HttpResponse<byte[]>> call = httpClient.sendAsync(request, BodyHandlers.ofByteArray());
         try {
-            return call.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
-        } catch (ExecutionException e) {
+            return exchange(request, Duration.ofNanos(deadline - System.nanoTime()));
+        } catch (IOException e) {
             return null; // connection problem: worth a retry
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new OrangebeardClientException("Interrupted while calling Orangebeard", e);
-        } finally {
-            call.cancel(true); // no effect once it is completed
         }
     }
 
@@ -358,7 +360,7 @@ public class OrangebeardV3Client {
                 .header("Content-Type", "multipart/form-data; boundary=" + boundary)
                 .POST(BodyPublishers.ofByteArray(body))
                 .build();
-        return readBody(send(request), UUID.class);
+        return readBody(send(request, requestTimeout.multipliedBy(ATTACHMENT_TIMEOUT_FACTOR)), UUID.class);
     }
 
     public UUID startAlertRun(StartAlertRun alertRun) {
@@ -402,7 +404,6 @@ public class OrangebeardV3Client {
 
     private HttpRequest.Builder request(String path) {
         return HttpRequest.newBuilder(URI.create(baseUrl + path))
-                .timeout(requestTimeout)
                 .header("Authorization", authorization);
     }
 
@@ -435,30 +436,69 @@ public class OrangebeardV3Client {
     }
 
     private HttpResponse<byte[]> send(HttpRequest request) {
+        return send(request, requestTimeout);
+    }
+
+    private HttpResponse<byte[]> send(HttpRequest request, Duration timeout) {
         OrangebeardClientException lastFailure = null;
         for (int attempt = 1; attempt <= retryPolicy.maxAttempts(); attempt++) {
             if (attempt > 1) {
                 pause(retryPolicy.delayBefore(attempt));
             }
             try {
-                HttpResponse<byte[]> response = httpClient.send(request, BodyHandlers.ofByteArray());
+                HttpResponse<byte[]> response = exchange(request, timeout);
                 int status = response.statusCode();
                 if (status >= 200 && status < 300) {
+                    orangebeardAnswered();
                     return response;
                 }
                 lastFailure = new OrangebeardClientException(format("%s %s failed with HTTP %d", request.method(), request.uri().getPath(), status));
                 if (!isRetryable(status)) {
+                    orangebeardAnswered();
                     throw lastFailure;
                 }
             } catch (IOException e) {
                 lastFailure = new OrangebeardClientException(format("%s %s failed: %s", request.method(), request.uri().getPath(), e), e);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new OrangebeardClientException("Interrupted while calling Orangebeard", e);
+            } catch (TimeoutException e) {
+                lastFailure = new OrangebeardClientException(format("%s %s failed: no answer within %s", request.method(), request.uri().getPath(), timeout), e);
+                if (request.method().equals("POST")) {
+                    break; // may have been processed: sending it again could report it twice
+                }
             }
             LOGGER.debug("Attempt {}/{} failed: {}", attempt, retryPolicy.maxAttempts(), lastFailure.getMessage());
         }
+        orangebeardFailed();
         throw lastFailure;
+    }
+
+    private synchronized void orangebeardAnswered() {
+        failuresInARow = 0;
+    }
+
+    private synchronized void orangebeardFailed() {
+        if (failuresInARow++ == 0) {
+            firstFailure = System.nanoTime();
+        }
+        if (failuresInARow >= MAX_FAILURES_IN_A_ROW && System.nanoTime() - firstFailure >= 2 * requestTimeout.toNanos()) {
+            connectionWithOrangebeardIsValid = false;
+        }
+    }
+
+    /** The request timeout of the JDK client does not cover reading the body, hence the asynchronous call. */
+    private HttpResponse<byte[]> exchange(HttpRequest request, Duration timeout) throws IOException, TimeoutException {
+        CompletableFuture<HttpResponse<byte[]>> call = httpClient.sendAsync(request, BodyHandlers.ofByteArray());
+        try {
+            return call.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof IOException cause ? cause : new IOException(e.getCause());
+        } catch (TimeoutException e) {
+            call.cancel(true);
+            throw e;
+        } catch (InterruptedException e) {
+            call.cancel(true);
+            Thread.currentThread().interrupt();
+            throw new OrangebeardClientException("Interrupted while calling Orangebeard", e);
+        }
     }
 
     private static boolean isRetryable(int status) {
