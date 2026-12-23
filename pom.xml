@@ -97,6 +97,20 @@
             <version>2.3.0</version>
             <scope>test</scope>
         </dependency>
+        <!-- Reports the tests of the pipelines, with the client of this build. Only active with
+             -Djunit.jupiter.extensions.autodetection.enabled=true -->
+        <dependency>
+            <groupId>io.orangebeard</groupId>
+            <artifactId>junit5-listener</artifactId>
+            <version>3.0.3</version>
+            <scope>test</scope>
+            <exclusions>
+                <exclusion>
+                    <groupId>io.orangebeard</groupId>
+                    <artifactId>java-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <!-- Pin the launcher to match junit-jupiter-engine version so surefire's
              bundled launcher does not conflict with the engine on the forked classpath -->
         <dependency>

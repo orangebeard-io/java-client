@@ -4,6 +4,11 @@ on:
   push:
     branches-ignore:
       - 'master'
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write # Orangebeard pipeline summary comment
 
 jobs:
 
@@ -19,5 +24,23 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
           cache: 'maven'
+      # Only the pull request run reports to Orangebeard: a push to its branch runs the same tests.
+      # Pull requests from forks get no secrets, so their tests run without reporting.
       - name: Maven Verify
-        run: mvn -B clean test
+        run: mvn -B ${orangebeard_token:+-Djunit.jupiter.extensions.autodetection.enabled=true} clean test
+        env:
+          orangebeard_endpoint: https://app.orangebeard.io/orangebeard
+          orangebeard_project: listeners
+          orangebeard_token: ${{ github.event_name == 'pull_request' && secrets.ORANGEBEARD_TOKEN || '' }}
+          orangebeard_testset: java-client
+          orangebeard_description: ${{ github.event.pull_request.title }}
+          orangebeard_attributes: pipeline:pull-request;pr:${{ github.event.pull_request.number }}
+          orangebeard_referenceUrl: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ORANGEBEARD_RUN_INFO_FILE: ${{ runner.temp }}/orangebeard-run-info.jsonl
+      # Shows the Orangebeard run in the job summary and in a comment on the pull request.
+      - name: Orangebeard summary
+        uses: orangebeard-io/pipeline-summary-action@v1
+        if: always() && github.event_name == 'pull_request'
+        with:
+          token: ${{ secrets.ORANGEBEARD_TOKEN }}
+          run-info-file: ${{ runner.temp }}/orangebeard-run-info.jsonl

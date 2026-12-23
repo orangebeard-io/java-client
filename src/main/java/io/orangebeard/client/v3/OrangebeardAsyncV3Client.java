@@ -5,6 +5,7 @@ import io.orangebeard.client.OrangebeardV3Client;
 import io.orangebeard.client.entity.FinishTestRunResult;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.entity.StartV3TestRun;
+import io.orangebeard.client.entity.TestRunState;
 import io.orangebeard.client.entity.alerting.FinishAlertRun;
 import io.orangebeard.client.entity.alerting.ReportAlert;
 import io.orangebeard.client.entity.alerting.StartAlertRun;
@@ -22,6 +23,7 @@ import org.slf4j.LoggerFactory;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -233,6 +235,16 @@ public class OrangebeardAsyncV3Client implements V3Client {
             client.startAnnouncedTestRun(testRunUUID);
             return testRunUUID;
         }));
+    }
+
+    /**
+     * Asks whether a run that was started elsewhere is still open. Unlike the reporting calls this one waits for the
+     * answer, at most 10 seconds. See {@link OrangebeardV3Client#getTestRunState}.
+     *
+     * @param testRunUUID the real UUID, not a temporary one of this client
+     */
+    public Optional<TestRunState> getTestRunState(UUID testRunUUID) {
+        return client.getTestRunState(testRunUUID);
     }
 
     @Override

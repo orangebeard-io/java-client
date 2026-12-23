@@ -2,6 +2,7 @@ package io.orangebeard.client;
 
 import io.orangebeard.client.support.FakeOrangebeard;
 import io.orangebeard.client.support.FakeOrangebeard.Reply;
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@HideOrangebeardVariables
 class CliTest {
     private static final UUID TOKEN = UUID.fromString("722f2956-4ef9-455f-a8aa-2be5408ec6d0");
 

@@ -26,6 +26,7 @@ import io.orangebeard.client.entity.test.TestType;
 import io.orangebeard.client.support.FakeOrangebeard;
 import io.orangebeard.client.support.FakeOrangebeard.Reply;
 import io.orangebeard.client.support.FakeOrangebeard.Request;
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Timeout(30)
+@HideOrangebeardVariables
 class OrangebeardAsyncV3ClientTest {
     private static final ZonedDateTime NOW = ZonedDateTime.now();
 

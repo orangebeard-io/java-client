@@ -8,6 +8,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,8 +19,8 @@ import org.junitpioneer.jupiter.SetSystemProperty;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @ClearEnvironmentVariable(key = "orangebeard.token")
-@ClearEnvironmentVariable(key = "orangebeard_token")
 @ClearSystemProperty(key = "orangebeard.token")
+@HideOrangebeardVariables
 class PersonalAccessTokenTest {
     private static final String PAT = "obp_personalToken_123-abc";
     private static final UUID LISTENER_TOKEN = UUID.fromString("722f2956-4ef9-455f-a8aa-2be5408ec6d0");

@@ -4,6 +4,7 @@ import io.orangebeard.client.entity.Attribute;
 
 import io.orangebeard.client.entity.log.LogLevel;
 
+import io.orangebeard.client.support.HideOrangebeardVariables;
 import org.junit.jupiter.api.Test;
 import org.junitpioneer.jupiter.SetEnvironmentVariable;
 
@@ -11,6 +12,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@HideOrangebeardVariables
 class OrangebeardPropertiesTest {
 
     @Test
@@ -32,7 +34,7 @@ class OrangebeardPropertiesTest {
 
     @Test
     void properties_can_be_loaded_from_json_file() {
-        OrangebeardProperties orangebeardProperties = new OrangebeardProperties("foo.properties", "orangebeard.json");
+        OrangebeardProperties orangebeardProperties = new OrangebeardProperties("foo.properties", "src/test/resources/orangebeard-example.json");
         assertThat(orangebeardProperties.requiredValuesArePresent()).isTrue();
         assertThat(orangebeardProperties.getAttributes()).containsOnly(
                 new Attribute("Key 1", "Some value"),

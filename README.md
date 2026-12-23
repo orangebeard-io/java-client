@@ -52,6 +52,10 @@ When the environment variable `ORANGEBEARD_RUN_INFO_FILE` is set, one JSON line 
 
 A run that could not be started gets `"testRunUUID":null,"status":"NOT_STARTED"` and a `reason`.
 
+## Checking a run before reporting to it
+
+`getTestRunState(testRunUUID)` (on `OrangebeardV3Client` and `OrangebeardAsyncV3Client`) tells whether a run that was started elsewhere is still open: `RUNNING`, `FINISHED`, `PROCESSED` (finished in the last 24 hours and stored) or `UNKNOWN`. It is empty when there is no usable answer, for example from an older Orangebeard installation. It waits at most 10 seconds and never throws.
+
 ## Installation
 
 ### Install the mvn package

@@ -3,6 +3,7 @@ package io.orangebeard.client;
 import io.orangebeard.client.entity.FinishTestRunResult;
 import io.orangebeard.client.entity.FinishV3TestRun;
 import io.orangebeard.client.entity.StartV3TestRun;
+import io.orangebeard.client.entity.TestRunState;
 import io.orangebeard.client.entity.alerting.FinishAlertRun;
 import io.orangebeard.client.entity.alerting.ReportAlert;
 import io.orangebeard.client.entity.alerting.StartAlertRun;
@@ -35,7 +36,12 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static java.lang.String.format;
@@ -51,6 +57,8 @@ public class OrangebeardV3Client {
     private static final String CONNECTION_FAILED = "The connection with Orangebeard could not be established! Check the properties and try again!";
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
+    /** For the whole lookup, including retries: callers wait for the answer before they report. */
+    private static final Duration TEST_RUN_STATE_TIMEOUT = Duration.ofSeconds(10);
 
     private final HttpClient httpClient;
     private final RetryPolicy retryPolicy;
@@ -157,6 +165,63 @@ public class OrangebeardV3Client {
         } catch (OrangebeardClientException e) {
             startFailed(e);
         }
+    }
+
+    /**
+     * Asks whether a run is still open, for example before reporting to a run that another process started. Waits at
+     * most 10 seconds, never throws and never disables reporting.
+     *
+     * @return empty when there is no usable answer (older server, no access, unreachable, timeout)
+     */
+    public Optional<TestRunState> getTestRunState(UUID testRunUUID) {
+        return getTestRunState(testRunUUID, TEST_RUN_STATE_TIMEOUT);
+    }
+
+    Optional<TestRunState> getTestRunState(UUID testRunUUID, Duration timeout) {
+        if (!connectionIsValid()) {
+            return Optional.empty();
+        }
+        long deadline = System.nanoTime() + timeout.toNanos();
+        try {
+            HttpRequest request = request("/test-run/state/" + testRunUUID).GET().build();
+            for (int attempt = 1; attempt <= retryPolicy.maxAttempts(); attempt++) {
+                if (attempt > 1) {
+                    Duration delay = retryPolicy.delayBefore(attempt);
+                    if (delay.toNanos() >= deadline - System.nanoTime()) {
+                        break;
+                    }
+                    pause(delay);
+                }
+                HttpResponse<byte[]> response = sendBefore(deadline, request);
+                if (response != null && !isRetryable(response.statusCode())) {
+                    return response.statusCode() == 200 ? parseTestRunState(response.body()) : Optional.empty();
+                }
+            }
+        } catch (TimeoutException | RuntimeException e) {
+            LOGGER.debug("Orangebeard: could not get the state of test run {}", testRunUUID, e);
+        }
+        return Optional.empty();
+    }
+
+    /** The request timeout of the JDK client does not cover reading the body, hence the asynchronous call. */
+    private HttpResponse<byte[]> sendBefore(long deadline, HttpRequest request) throws TimeoutException {
+        CompletableFuture<HttpResponse<byte[]>> call = httpClient.sendAsync(request, BodyHandlers.ofByteArray());
+        try {
+            return call.get(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+        } catch (ExecutionException e) {
+            return null; // connection problem: worth a retry
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new OrangebeardClientException("Interrupted while calling Orangebeard", e);
+        } finally {
+            call.cancel(true); // no effect once it is completed
+        }
+    }
+
+    private static Optional<TestRunState> parseTestRunState(byte[] body) {
+        var json = Json.mapper().readTree(body);
+        var state = json == null ? null : json.get("state");
+        return state != null && state.isString() ? Optional.of(TestRunState.valueOf(state.asString())) : Optional.empty();
     }
 
     public void finishTestRun(UUID testRunUUID, FinishV3TestRun finishTestRun) {
